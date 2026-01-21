@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GBS Market 2026 FIX</title>
+    <!-- Подключаем библиотеку через надежный CDN -->
+    <script src="https://cdnjs.cloudflare.com"></script>
+    <style>
+        body { font-family: sans-serif; background: #1a1a1a; color: white; margin: 0; display: flex; justify-content: center; }
+        .screen { display: none; width: 100%; max-width: 450px; background: #f5f6fa; color: #333; min-height: 100vh; padding: 20px; box-sizing: border-box; }
+        .active { display: flex; flex-direction: column; }
+        #reader, #reader-add { width: 100%; background: #000; border-radius: 12px; overflow: hidden; border: 3px solid #4073ff; min-height: 250px; }
+        .btn { width: 100%; padding: 18px; margin: 8px 0; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; font-weight: bold; }
+        .btn-blue { background: #4073ff; color: white; }
+        .btn-green { background: #2ed573; color: white; }
+        .btn-gray { background: #7f8c8d; color: white; }
+        input { width: 100%; padding: 15px; margin: 8px 0; border: 1px solid #ccc; border-radius: 6px; font-size: 18px; }
+        .status { text-align: center; padding: 10px; font-weight: bold; color: #273c75; }
+        .receipt { background: white; padding: 15px; border: 1px dashed #7f8c8d; height: 150px; overflow-y: auto; font-family: monospace; }
+        .total { font-size: 28px; text-align: right; color: #eb4d4b; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="scr-menu" class="screen active">
+        <h1 style="text-align:center;">GBS MARKET 2026</h1>
+        <button class="btn btn-blue" onclick="nav('scr-add')">1. ДОБАВИТЬ ТОВАР</button>
+        <button class="btn btn-green" onclick="nav('scr-cash')">2. НАЧАТЬ ПРОБИВАТЬ</button>
+    </div>
+
+    <div id="scr-add" class="screen">
+        <h3>Добавление товара</h3>
+        <div id="reader-add"></div>
+        <div id="status-add" class="status">Ожидание камеры...</div>
+        <input type="text" id="add-code" placeholder="Штрих-код" readonly>
+        <input type="text" id="add-name" placeholder="Название">
+        <input type="number" id="add-price" placeholder="Цена">
+        <button class="btn btn-green" onclick="saveProduct()">СОХРАНИТЬ</button>
+        <button class="btn btn-gray" onclick="stopAndNav('scr-menu')">НАЗАД</button>
+    </div>
+
+    <div id="scr-cash" class="screen">
+        <h3>Касса</h3>
+        <div id="reader"></div>
+        <div id="status-cash" class="status">Наведите на штрих-код</div>
+        <div class="receipt" id="receipt">Чек пуст</div>
+        <div class="total" id="total">0 ₽</div>
+        <p style="text-align:center; font-size:12px;">F3 - КАРТА | F4 - НАЛИЧНЫЕ</p>
+        <button class="btn btn-gray" onclick="stopAndNav('scr-menu')">ВЫХОД</button>
+    </div>
+
+    <script>
+        let db = {};
+        let cart = [];
+        let html5QrCode = null;
+
+        function nav(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+            if (id === 'scr-add') startScanner("reader-add", "status-add", onScanAdd);
+            if (id === 'scr-cash') { cart = []; updateUI(); startScanner("reader", "status-cash", onScanCash); }
+        }
+
+        async function startScanner(elementId, statusId, callback) {
+            if (html5QrCode) { try { await html5QrCode.stop(); } catch(e) {} }
+            
+            html5QrCode = new Html5Qrcode(elementId);
+            const config = { fps: 10, qrbox: { width: 250, height: 150 } };
+
+            html5QrCode.start({ facingMode: "environment" }, config, (text) => {
+                callback(text);
+                if (navigator.vibrate) navigator.vibrate(100);
+            }).catch(err => {
+                document.getElementById(statusId).innerHTML = `<span style="color:red;">Ошибка: ${err}</span>`;
+            });
+        }
+
+        async function stopAndNav(id) {
+            if (html5QrCode && html5QrCode.isScanning) {
+                await html5QrCode.stop();
+                html5QrCode = null;
+            }
+            nav(id);
+        }
+
+        function onScanAdd(code) {
+            document.getElementById('add-code').value = code;
+            document.getElementById('status-add').innerText = "✅ Код считан!";
+        }
+
+        function onScanCash(code) {
+            if (db[code]) {
+                cart.push(db[code]);
+                updateUI();
+                document.getElementById('status-cash').innerText = "✅ Добавлено: " + db[code].name;
+            } else {
+                document.getElementById('status-cash').innerText = "❌ Код " + code + " не найден";
+            }
+        }
+
+        function saveProduct() {
+            const c = document.getElementById('add-code').value;
+            const n = document.getElementById('add-name').value;
+            const p = document.getElementById('add-price').value;
+            if (c && n && p) {
+                db[c] = { name: n, price: parseFloat(p) };
+                alert("Товар сохранен!");
+                stopAndNav('scr-menu');
+            }
+        }
+
+        function updateUI() {
+            const res = document.getElementById('receipt');
+            let t = cart.reduce((s, i) => s + i.price, 0);
+            res.innerHTML = cart.length ? cart.map(i => `<div>${i.name} - ${i.price}₽</div>`).join('') : "Чек пуст";
+            document.getElementById('total').innerText = t + " ₽";
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (!document.getElementById('scr-cash').classList.contains('active') || !cart.length) return;
+            if (e.key === 'F3') { alert("ПРОДОЛЖИТЕ НА ТЕРМИНАЛЕ"); stopAndNav('scr-menu'); }
+            if (e.key === 'F4') {
+                let m = prompt("Введите наличные:");
+                let total = cart.reduce((s,i)=>s+i.price,0);
+                if (m >= total) { alert("Касса открыта. Сдача: " + (m-total)); stopAndNav('scr-menu'); }
+            }
+        });
+    </script>
+</body>
+</html>
